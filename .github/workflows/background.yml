@@ -49,10 +49,13 @@ jobs:
           [ -z "$CRON_SECRET" ] && exit 0
           sleep 55 # let the tick above finish
           for pass in $(seq 1 14); do
+            began=$(date +%s)
             code=$(curl -sS -o links.json -w "%{http_code}" --max-time 75 \
               -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/verify") || code=000
-            head -c 600 links.json; echo
-            if [ "$code" != "200" ]; then echo "::warning::Link check returned HTTP $code"; sleep 10; continue; fi
+            head -c 3000 links.json; echo
+            if [ "$code" != "200" ]; then echo "::warning::Link check returned HTTP $code"; sleep 30; continue; fi
             # Stop when nothing was left to check, or every remaining site refused.
             if grep -q '"checked":0,' links.json; then break; fi
+            # One pass a minute, so no site is asked too often.
+            rest=$((60 - $(date +%s) + began)); [ "$rest" -gt 0 ] && sleep "$rest"
           done

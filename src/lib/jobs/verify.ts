@@ -16,9 +16,11 @@ import { activeSources } from "./registry";
 import { boardCountries } from "./sources/ats-boards";
 
 const DAY = 86_400_000;
-/** Polite limits: links opened at once per website, and refusals before leaving it alone for this run. */
-const PER_HOST = 2;
-const MAX_REFUSALS = 4;
+/** Polite limits: job boards are read one page at a time with a pause, hiring platforms' APIs two at a time. */
+const PAUSE_MS = 900;
+const PLATFORM_API = /\.(myworkdayjobs|oraclecloud|smartrecruiters|greenhouse|lever)\.(com|io|co)$/i;
+/** Refusals in a row before leaving a site alone for this run. */
+const MAX_REFUSALS = 3;
 const PER_SOURCE = 250;
 
 const FIELDS = { id: true, title: true, source: true, url: true, enrichment: true, descriptionFull: true, expiredBy: true } as const;
@@ -54,7 +56,7 @@ async function record(row: Row, c: LinkCheck) {
   await db.job.updateMany({ where: { id: row.id, expiredAt: null }, data: { expiredBy: stamp(TRIED) } });
 }
 
-export type VerifyReport = { checked: number; live: number; dead: number; unknown: number; refusedBy: string[]; waiting: number; ms: number };
+export type VerifyReport = { checked: number; live: number; dead: number; unknown: number; refusedBy: string[]; /** Why links on a site could not be confirmed, with counts. */ reasons: Record<string, Record<string, number>>; waiting: number; ms: number };
 
 let running: Promise<VerifyReport> | null = null;
 
@@ -97,12 +99,14 @@ export function verifyLinks(opts: { budgetMs?: number; first?: Prisma.JobWhereIn
     }
     const n = { live: 0, dead: 0, unknown: 0 };
     const refusedBy: string[] = [];
+    const reasons: VerifyReport["reasons"] = {};
     await Promise.all(
       [...lanes].map(async ([host, rows]) => {
         let next = 0;
         let refusals = 0;
+        const api = PLATFORM_API.test(host);
         await Promise.all(
-          Array.from({ length: PER_HOST }, async () => {
+          Array.from({ length: api ? 2 : 1 }, async () => {
             while (next < rows.length && refusals < MAX_REFUSALS && Date.now() < deadline - 2_000) {
               const row = rows[next++];
               try {
@@ -111,10 +115,15 @@ export function verifyLinks(opts: { budgetMs?: number; first?: Prisma.JobWhereIn
                 if (c.state === "unknown" && Date.now() >= deadline) break;
                 refusals = c.blocked ? refusals + 1 : 0;
                 n[c.state]++;
+                if (c.state === "unknown") {
+                  const why = c.reason.slice(0, 60);
+                  (reasons[host] ??= {})[why] = (reasons[host][why] ?? 0) + 1;
+                }
                 await record(row, c);
               } catch (e) {
                 log.warn("verify.failed", { job: row.id, error: String(e).slice(0, 200) });
               }
+              if (!api && next < rows.length) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
             }
           }),
         );
@@ -122,7 +131,7 @@ export function verifyLinks(opts: { budgetMs?: number; first?: Prisma.JobWhereIn
       }),
     );
     const waiting = await db.job.count({ where: where({ source: { in: sources.map((s) => s.def.id) } }) });
-    const report = { checked: n.live + n.dead + n.unknown, ...n, refusedBy, waiting, ms: Date.now() - started };
+    const report = { checked: n.live + n.dead + n.unknown, ...n, refusedBy, reasons, waiting, ms: Date.now() - started };
     log.info("verify.done", report);
     return report;
   })().finally(() => {
