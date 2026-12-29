@@ -57,5 +57,5 @@ jobs:
             # Stop when nothing was left to check, or every remaining site refused.
             if grep -q '"checked":0,' links.json; then break; fi
             # One pass a minute, so no site is asked too often.
-            rest=$((60 - $(date +%s) + began)); [ "$rest" -gt 0 ] && sleep "$rest"
+            rest=$((60 - $(date +%s) + began)); if [ "$rest" -gt 0 ]; then sleep "$rest"; fi
           done
