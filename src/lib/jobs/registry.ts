@@ -7,7 +7,7 @@ import "server-only";
 import { db } from "../db";
 import { arbeitnow } from "./sources/arbeitnow";
 import { demo } from "./sources/demo";
-import { oracle, smartrecruiters, successfactors, workable, workday } from "./sources/ats-boards";
+import { careerfeed, oracle, smartrecruiters, successfactors, workable, workday } from "./sources/ats-boards";
 import { ashby, greenhouse, lever } from "./sources/employer-boards";
 import { jooble } from "./sources/jooble";
 import { adzuna } from "./sources/keyed-apis";
@@ -16,7 +16,7 @@ import { remotive } from "./sources/remotive";
 import type { SourceContext, SourceDefinition } from "./types";
 import { csvEnv } from "./util";
 
-export const ALL_SOURCES: SourceDefinition[] = [demo, remotive, arbeitnow, ...REMOTE_BOARDS, greenhouse, lever, ashby, workday, smartrecruiters, workable, successfactors, oracle, adzuna, jooble];
+export const ALL_SOURCES: SourceDefinition[] = [demo, remotive, arbeitnow, ...REMOTE_BOARDS, greenhouse, lever, ashby, workday, smartrecruiters, workable, successfactors, careerfeed, oracle, adzuna, jooble];
 
 /** Sources that always come with a short snippet, never the full description. */
 export const SNIPPET_SOURCES = new Set(["adzuna", "jooble"]);
@@ -28,10 +28,10 @@ export const USER_LINK_SOURCE = {
   attribution: "Added by you from a job link or pasted description.",
 } as const;
 
-const DEFAULT_ENABLED = "demo,remotive,arbeitnow,remoteok,weworkremotely,jobicy,himalayas,workingnomads,realworkfromanywhere,findwork,greenhouse,lever,ashby,workday,smartrecruiters,workable,successfactors,oracle,adzuna,jooble";
+const DEFAULT_ENABLED = "demo,remotive,arbeitnow,remoteok,weworkremotely,jobicy,himalayas,workingnomads,realworkfromanywhere,findwork,greenhouse,lever,ashby,workday,smartrecruiters,workable,successfactors,careerfeed,oracle,adzuna,jooble";
 
 /** Sources added after an operator pinned JOB_SOURCES_ENABLED still switch on (they can be disabled in Admin). */
-const ADDED_LATER = ["workday"];
+const ADDED_LATER = ["workday", "careerfeed"];
 
 function envEnabled(): Set<string> {
   const list = csvEnv("JOB_SOURCES_ENABLED");

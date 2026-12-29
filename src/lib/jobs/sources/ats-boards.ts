@@ -1,15 +1,15 @@
 // More employer career sites, each through the public feed its hiring
 // platform publishes for job seekers and job boards: SmartRecruiters (Posting
 // API), Workable (careers-page widget API), SAP SuccessFactors (career-site
-// RSS) and Oracle Recruiting Cloud, the successor to Taleo (candidate
+// RSS), career-site XML job feeds (e.g. ServiceNow) and Oracle Recruiting Cloud, the successor to Taleo (candidate
 // experience REST API). Which employers to include is configured in Admin →
 // Sources. Listings are limited to EMPLOYER_BOARD_COUNTRIES (default India),
-// and SuccessFactors / Oracle hosts are only read where robots.txt allows it.
+// and SuccessFactors / XML feed / Oracle hosts are only read where robots.txt allows it.
 
 import { countryByCode, detectLocation } from "../../geo/detect";
 import type { NormalizedJob, SourceDefinition } from "../types";
 import { USER_AGENT, decodeEntities, detectWorkMode, fetchJson, htmlToText, robotsTxtAllows, rssItems, rssTag as tag, toDate } from "../util";
-import { boardCountries as allBoardCountries, forEachBoard, titleCase } from "./employer-boards";
+import { boardCountries as allBoardCountries, forEachBoard, inBoardCountries, titleCase } from "./employer-boards";
 
 /** Concrete ISO codes to query ("ALL" means no country filter, which these APIs need a value for). */
 export const boardCountries = () => {
@@ -121,7 +121,7 @@ export function mapSmartRecruiters(p: SrPosting, detail?: SrDetail | null): Norm
 export const smartrecruiters: SourceDefinition = {
   id: "smartrecruiters",
   boardsEnv: "SMARTRECRUITERS_COMPANIES",
-  defaultBoards: ["BoschGroup", "ServiceNow", "Experian", "AbbVie", "Freshworks", "Ubisoft2"],
+  defaultBoards: ["BoschGroup", "Experian", "AbbVie", "Freshworks", "Ubisoft2"],
   name: "SmartRecruiters career sites",
   kind: "employer_feed",
   homepage: "https://developers.smartrecruiters.com/docs/posting-api",
@@ -286,6 +286,66 @@ export const successfactors: SourceDefinition = {
         out.push(...parseSuccessFactorsRss(await res.text(), host, company, countries));
       }
       return out;
+    }),
+};
+
+// --- Career-site XML job feed ------------------------------------------------
+// One <job> per opening with its full description, published by the employer's
+// own careers site at /jobs/xml/. ServiceNow uses it since leaving SmartRecruiters.
+
+export function parseCareerFeed(xml: string, host: string, company: string): NormalizedJob[] {
+  const jobs: NormalizedJob[] = [];
+  for (const [, item] of xml.matchAll(/<job>([\s\S]*?)<\/job>/g)) {
+    const text = (name: string) => decodeEntities(tag(item, name)).trim();
+    const title = text("title");
+    const url = text("url");
+    const id = text("requisitionid") || text("referencenumber");
+    if (!title || !url || !id) continue;
+    const location = [text("city"), text("state"), text("country")].filter(Boolean).join(", ");
+    const workMode = detectWorkMode(text("remotetype"), location, title);
+    if (!inBoardCountries(location, workMode)) continue; // most of the feed: skip before reading its long description
+    jobs.push({
+      source: "careerfeed",
+      externalId: `${host}-${id}`.slice(0, 180),
+      title,
+      company,
+      location,
+      workMode,
+      employmentType: "",
+      salaryMin: null,
+      salaryMax: null,
+      salaryCurrency: null,
+      salaryPeriod: null,
+      description: htmlToText(tag(item, "description")),
+      url,
+      postedAt: toDate(text("date")),
+    });
+  }
+  return jobs;
+}
+
+export const careerfeed: SourceDefinition = {
+  id: "careerfeed",
+  boardsEnv: "CAREER_FEED_SITES",
+  defaultBoards: ["careers.servicenow.com=ServiceNow"],
+  name: "Career-site job feeds",
+  kind: "employer_feed",
+  homepage: "https://careers.servicenow.com/jobs/",
+  attribution: "Published by the employer through its careers-site job feed.",
+  cacheTtlMs: 3 * 60 * 60 * 1000,
+  requestsPerMinute: 30,
+  missingConfig: (ctx) => (ctx.boards.length ? null : "Add career-site hosts in Admin → Sources, e.g. careers.servicenow.com=ServiceNow (or set CAREER_FEED_SITES)."),
+  queryIndependent: true,
+  fetchJobs: (_query, signal, ctx) =>
+    forEachBoard(ctx.boards, async (board) => {
+      const { host, label } = parseBoard(board);
+      const url = new URL(`https://${host}/jobs/xml/?rss=true`);
+      await assertRobots(url, signal);
+      const res = await fetch(url, { signal, headers: { "User-Agent": USER_AGENT, Accept: "application/xml, text/xml" }, cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text();
+      if (!/<source[\s>]/.test(xml.slice(0, 2000))) throw new Error("not a job feed (the careers site may have changed)");
+      return parseCareerFeed(xml, host, label || titleCase(host.replace(/^(jobs|careers?)\./, "").split(".")[0]));
     }),
 };
 

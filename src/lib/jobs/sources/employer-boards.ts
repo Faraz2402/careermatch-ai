@@ -124,7 +124,7 @@ type LeverPosting = {
 export const lever: SourceDefinition = {
   id: "lever",
   boardsEnv: "LEVER_COMPANIES",
-  defaultBoards: ["zeta=Zeta", "meesho=Meesho", "paytm=Paytm", "cred=CRED", "mindtickle=Mindtickle", "spotify=Spotify"],
+  defaultBoards: ["zeta=Zeta", "meesho=Meesho", "paytm=Paytm", "cred=CRED", "mindtickle=Mindtickle"],
   name: "Lever career sites",
   kind: "employer_feed",
   homepage: "https://github.com/lever/postings-api",

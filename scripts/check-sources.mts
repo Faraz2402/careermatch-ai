@@ -3,11 +3,11 @@
 // Prints listings per source, how many came with a complete description, and
 // any board that failed or returned nothing. Touches no database.
 
-import { oracle, smartrecruiters, successfactors, workable, workday } from "../src/lib/jobs/sources/ats-boards";
+import { careerfeed, oracle, smartrecruiters, successfactors, workable, workday } from "../src/lib/jobs/sources/ats-boards";
 import { ashby, greenhouse, lever, type BoardJobs } from "../src/lib/jobs/sources/employer-boards";
 import type { SourceDefinition } from "../src/lib/jobs/types";
 
-const all: SourceDefinition[] = [greenhouse, lever, ashby, workday, smartrecruiters, workable, successfactors, oracle];
+const all: SourceDefinition[] = [greenhouse, lever, ashby, workday, smartrecruiters, workable, successfactors, careerfeed, oracle];
 const pick = process.argv.slice(2);
 
 for (const src of all.filter((s) => !pick.length || pick.includes(s.id))) {
