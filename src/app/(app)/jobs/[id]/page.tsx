@@ -249,7 +249,7 @@ export default async function JobPage({ params }: Props) {
               <p className="mt-2 text-sm">25th {formatUsdK(insight.p25)} · median <b>{formatUsdK(insight.median)}</b> · 75th {formatUsdK(insight.p75)}</p>
             </div>
           ) : (
-            <p className="mt-2 text-sm text-slate-500">{pending ? "Looking up market salaries…" : e?.searchLimited ? "The free daily search allowance is used up; market pay will be looked up later." : "No public salary figures were found for this role and location."}</p>
+            <p className="mt-2 text-sm text-slate-500">{pending ? "Looking up market salaries…" : e?.searchLimited ? "Our free web searches are used up for now; market pay will be looked up when you open this job later." : "No public salary figures were found for this role and location."}</p>
           )}
         </section>
       </div>

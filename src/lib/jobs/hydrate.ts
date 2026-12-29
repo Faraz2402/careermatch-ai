@@ -13,14 +13,12 @@ import type { Job } from "@prisma/client";
 import { aiEnabled } from "../ai";
 import { db } from "../db";
 import { log } from "../log";
-import { enrichJob, extractRequirements, readEnrichment, type JobEnrichment } from "./enrich";
+import { extractRequirements, readEnrichment, type JobEnrichment } from "./enrich";
 import { checkLink } from "./check-link";
 import { importJobFromUrl } from "./import-url";
 import { SNIPPET_SOURCES } from "./registry";
 import { fetchOracleDetail, fetchWorkdayDetail, mapSmartRecruiters, oracleDescription, workdayDetailFields, workdayHost } from "./sources/ats-boards";
 import { fetchJson } from "./util";
-import { webSearchEnabled } from "../ai";
-import { tavilyEnabled } from "../tavily";
 import { geoFields } from "../geo/detect";
 
 /** Attempts per listing before we stop trying (spaced at least an hour apart). */
@@ -70,12 +68,10 @@ async function loadFull(row: Job, signal: AbortSignal): Promise<Full | null> {
         // The API cuts the text, but the listing's own page publishes all of it for search engines.
         const page = await checkLink(row.url, row.title, 8_000);
         const text = page.state === "live" ? longer(page.description, row.description) : null;
-        if (text) return { description: text, postedAt: page.postedAt };
-        // Otherwise find the employer's own posting.
-        if (!webSearchEnabled() && !tavilyEnabled()) return null;
-        const e = await enrichJob(row, true);
-        const description = longer(e.fullDescription, row.description);
-        return description ? { description } : null;
+        // Never fall back to a web search here: the free searches are few, and
+        // this also runs for jobs nobody opens. Opening a job looks for the
+        // employer's own posting once (/api/jobs/[id]/enrich).
+        return text ? { description: text, postedAt: page.postedAt } : null;
       }
       if (!row.url) return null;
       const p = await importJobFromUrl(row.url);
@@ -161,19 +157,19 @@ export function hydrateDescriptions(opts: { budgetMs?: number; limit?: number } 
       OR: [{ descriptionCheckedAt: null }, { descriptionCheckedAt: { lt: new Date(Date.now() - RETRY_AFTER_MS) } }],
     };
     const limit = opts.limit ?? 60;
-    // Employer APIs are cheap and unmetered; searches for aggregator jobs use a daily quota, so only a few per run.
-    const [direct, viaSearch] = await Promise.all([
+    // Employer APIs are cheap; aggregators' own pages are read politely, so only a few per run.
+    const [direct, aggregated] = await Promise.all([
       db.job.findMany({ where: { ...where, source: { notIn: ["demo", ...SNIPPET_SOURCES] } }, orderBy: { firstSeenAt: "desc" }, take: limit }),
       db.job.findMany({ where: { ...where, source: { in: [...SNIPPET_SOURCES] } }, orderBy: { firstSeenAt: "desc" }, take: 4 }),
     ]);
-    const queue = [...direct, ...viaSearch];
+    const queue = [...direct, ...aggregated];
     let completed = 0, failed = 0, checked = 0, aiReads = 0;
     let next = 0;
     await Promise.all(
       Array.from({ length: 4 }, async () => {
         while (next < queue.length && Date.now() < deadline - 3_000) {
           const row = queue[next++];
-          // Aggregator jobs need a web search plus page reads (slow): only start one with plenty of time left.
+          // Aggregator pages are slow to read: only start one with plenty of time left.
           if (SNIPPET_SOURCES.has(row.source) && deadline - Date.now() < 25_000) continue;
           checked++;
           try {

@@ -322,7 +322,7 @@ async function findOriginal(job: Job, notes: string[]): Promise<Found> {
   }
   if (!done) {
     out.searchLimited = true;
-    notes.push("Today's free search allowance is used up, so the original posting and market pay couldn't be looked up yet. We'll try again later.");
+    notes.push("Our free web searches are used up for now, so the original posting and market pay couldn't be looked up yet. We'll try again when you open this job later.");
     return out;
   }
   if (out.verified) out.applyUrl = out.verified.url;
