@@ -38,7 +38,7 @@ type Filters = {
   sort: string;
 };
 
-const EMPTY: Filters = { q: "", skills: "", company: "", country: "", city: "", includeRemote: true, workMode: [], salaryMin: "", posted: "", seniority: [], levels: [], jobType: [], sources: [], onlySalary: false, previews: true, view: "all", sort: "match" };
+const EMPTY: Filters = { q: "", skills: "", company: "", country: "", city: "", includeRemote: true, workMode: [], salaryMin: "", posted: "", seniority: [], levels: [], jobType: [], sources: [], onlySalary: false, previews: false, view: "all", sort: "match" };
 
 const DATE_OPTIONS = [
   { id: "", label: "Past month" },
@@ -169,7 +169,7 @@ export function JobDiscovery({ sources, defaultCountry }: { sources: { id: strin
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-bold text-4xl sm:text-5xl">Discover jobs</h1>
-          <p className="text-sm text-slate-600">Ranked against your profile and preferences. Every listing shows where it came from.</p>
+          <p className="text-sm text-slate-600">Ranked against your profile and preferences. Every link is checked, and closed jobs are taken off.</p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={() => setSaveOpen(true)}>🔔 Save search</button>

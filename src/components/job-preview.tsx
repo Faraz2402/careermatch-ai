@@ -6,6 +6,7 @@ import type { JobCard } from "@/lib/jobs/service";
 import { formatSalary, relativeDate } from "@/lib/format";
 import { Alert, api } from "./client";
 import { JobLinks } from "./apply-links";
+import { JobDescription } from "./job-description";
 import { ExpiredBadge } from "./listing-status";
 import { ScoreRing, SourceBadge } from "./ui";
 
@@ -64,10 +65,13 @@ export function JobPreview({ id, onClose }: { id: string; onClose: () => void })
             <ScoreRing value={data.job.match.score} size={60} />
           </div>
           <SourceBadge kind={data.job.sourceKind} name={data.job.sourceName} stale={data.job.match.stale} />
-          <div className="flex justify-end">
-            <JobLinks job={data.job} />
-          </div>
-          <div className="grid gap-3 text-sm sm:grid-cols-2">
+          {!data.job.expiredAt && (
+            <div className="flex justify-end">
+              <JobLinks job={data.job} />
+            </div>
+          )}
+          <JobDescription text={data.description} className="border-t border-slate-100 pt-4 text-sm" />
+          <div className="grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2">
             <div>
               <p className="font-semibold text-emerald-700">Why it fits</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-700">{data.job.match.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>
@@ -77,7 +81,6 @@ export function JobPreview({ id, onClose }: { id: string; onClose: () => void })
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-700">{data.job.match.concerns.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>
             </div>
           </div>
-          <div className="border-t border-slate-100 pt-4 text-sm leading-relaxed whitespace-pre-line text-slate-700">{data.description}</div>
         </div>
       )}
     </aside>

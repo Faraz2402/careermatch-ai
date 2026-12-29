@@ -14,6 +14,7 @@ import { aiEnabled } from "../ai";
 import { db } from "../db";
 import { log } from "../log";
 import { enrichJob, extractRequirements, readEnrichment, type JobEnrichment } from "./enrich";
+import { checkLink } from "./check-link";
 import { importJobFromUrl } from "./import-url";
 import { SNIPPET_SOURCES } from "./registry";
 import { fetchOracleDetail, fetchWorkdayDetail, mapSmartRecruiters, oracleDescription, workdayDetailFields, workdayHost } from "./sources/ats-boards";
@@ -30,7 +31,7 @@ const MIN_FULL_LENGTH = 300;
 
 type Full = { description: string; location?: string; postedAt?: Date | null };
 
-const longer = (text: string | null | undefined, than: string) => (text && text.trim().length >= MIN_FULL_LENGTH && text.length > than.length * 0.9 ? text.trim() : null);
+export const longer = (text: string | null | undefined, than: string) => (text && text.trim().length >= MIN_FULL_LENGTH && text.length > than.length * 0.9 ? text.trim() : null);
 
 /** Read the complete posting for one listing from where the source publishes it. */
 async function loadFull(row: Job, signal: AbortSignal): Promise<Full | null> {
@@ -66,7 +67,11 @@ async function loadFull(row: Job, signal: AbortSignal): Promise<Full | null> {
     }
     default: {
       if (SNIPPET_SOURCES.has(row.source)) {
-        // The aggregator's page is off limits; find the employer's own posting instead.
+        // The API cuts the text, but the listing's own page publishes all of it for search engines.
+        const page = await checkLink(row.url, row.title, 8_000);
+        const text = page.state === "live" ? longer(page.description, row.description) : null;
+        if (text) return { description: text, postedAt: page.postedAt };
+        // Otherwise find the employer's own posting.
         if (!webSearchEnabled() && !tavilyEnabled()) return null;
         const e = await enrichJob(row, true);
         const description = longer(e.fullDescription, row.description);
@@ -81,7 +86,7 @@ async function loadFull(row: Job, signal: AbortSignal): Promise<Full | null> {
 }
 
 /** Store the complete description, and re-read the requirements from it. */
-async function saveFull(row: Job, full: Full, opts: { readRequirements: boolean }) {
+export async function saveFull(row: Job, full: Full, opts: { readRequirements: boolean }) {
   // Re-read: the enrichment step (aggregator jobs) may have just saved newer data.
   const current = await db.job.findUnique({ where: { id: row.id }, select: { enrichment: true } });
   const e = current ? readEnrichment(current) : null;

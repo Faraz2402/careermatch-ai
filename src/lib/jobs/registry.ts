@@ -14,6 +14,7 @@ import { adzuna } from "./sources/keyed-apis";
 import { REMOTE_BOARDS } from "./sources/remote-boards";
 import { remotive } from "./sources/remotive";
 import type { SourceContext, SourceDefinition } from "./types";
+import { confirmedLive } from "./link-status";
 import { csvEnv } from "./util";
 
 export const ALL_SOURCES: SourceDefinition[] = [demo, remotive, arbeitnow, ...REMOTE_BOARDS, greenhouse, lever, ashby, workday, smartrecruiters, workable, successfactors, careerfeed, oracle, adzuna, jooble];
@@ -92,6 +93,8 @@ export type SourceHealth = {
   lastSuccessAt: string | null;
   successRate: number | null; // last 7 days
   listings: number;
+  /** Confirmed open and so shown to users. */
+  confirmed: number;
   onDemandOnly: boolean;
   quota: { used: number; cap: number } | null;
 };
@@ -99,9 +102,11 @@ export type SourceHealth = {
 export async function sourceHealth(): Promise<SourceHealth[]> {
   const resolved = await resolveSources(true);
   const since = new Date(Date.now() - 7 * 86_400_000);
-  const [runs, counts] = await Promise.all([
+  const complete = resolved.filter((r) => r.def.completeFeed).map((r) => r.def.id);
+  const [runs, counts, confirmed] = await Promise.all([
     db.sourceRun.findMany({ where: { startedAt: { gte: since } }, orderBy: { startedAt: "desc" } }),
     db.job.groupBy({ by: ["source"], _count: true, where: { lastSeenAt: { gte: since } } }),
+    db.job.groupBy({ by: ["source"], _count: true, where: { AND: [{ lastSeenAt: { gte: since } }, confirmedLive(complete)] } }),
   ]);
   return resolved.map(({ def, enabled, ctx, reason, overridden, requestsUsed }) => {
     const mine = runs.filter((r) => r.source === def.id);
@@ -126,6 +131,7 @@ export async function sourceHealth(): Promise<SourceHealth[]> {
       lastSuccessAt: lastOk?.startedAt.toISOString() ?? null,
       successRate: mine.length ? Math.round((100 * mine.filter((r) => r.ok).length) / mine.length) : null,
       listings: counts.find((c) => c.source === def.id)?._count ?? 0,
+      confirmed: confirmed.find((c) => c.source === def.id)?._count ?? 0,
       onDemandOnly: !!def.onDemandOnly,
       quota: def.lifetimeQuota ? { used: requestsUsed, cap: def.lifetimeQuota } : null,
     };

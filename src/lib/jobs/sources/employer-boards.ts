@@ -7,7 +7,7 @@ import type { NormalizedJob, SourceDefinition } from "../types";
 import { csvEnv, detectWorkMode, fetchJson, htmlToText, toDate } from "../util";
 
 /** Listings from several boards, plus a note for each board that failed or returned nothing. */
-export type BoardJobs = NormalizedJob[] & { warnings?: string[] };
+export type BoardJobs = NormalizedJob[] & { warnings?: string[]; /** Some boards could not be read, so missing jobs prove nothing. */ incomplete?: boolean };
 
 /**
  * Fetch every board; one broken board never hides the others. Throws only when
@@ -23,6 +23,7 @@ export async function forEachBoard(boards: string[], fn: (board: string) => Prom
   if (results.length && results.every((r) => r.status === "rejected"))
     throw new Error(warnings.slice(0, 3).join("; ") || "All boards failed");
   if (warnings.length) ok.warnings = warnings;
+  if (results.some((r) => r.status === "rejected")) ok.incomplete = true;
   return ok;
 }
 
@@ -70,6 +71,7 @@ export const greenhouse: SourceDefinition = {
   defaultBoards: ["databricks=Databricks", "okta=Okta", "zscaler=Zscaler", "rubrik=Rubrik", "mongodb=MongoDB", "gitlab=GitLab", "stripe=Stripe", "razorpaysoftwareprivatelimited=Razorpay", "hackerrank=HackerRank", "groww=Groww", "druva=Druva", "airbnb=Airbnb", "elastic=Elastic", "twilio=Twilio", "coinbase=Coinbase"],
   name: "Greenhouse career boards",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://developers.greenhouse.io/job-board.html",
   termsUrl: "https://developers.greenhouse.io/job-board.html",
   attribution: "Published by the employer through the Greenhouse Job Board API.",
@@ -127,6 +129,7 @@ export const lever: SourceDefinition = {
   defaultBoards: ["zeta=Zeta", "meesho=Meesho", "paytm=Paytm", "cred=CRED", "mindtickle=Mindtickle"],
   name: "Lever career sites",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://github.com/lever/postings-api",
   termsUrl: "https://github.com/lever/postings-api",
   attribution: "Published by the employer through the Lever Postings API.",
@@ -188,6 +191,7 @@ export const ashby: SourceDefinition = {
   defaultBoards: ["openai=OpenAI", "notion=Notion", "sarvam=Sarvam AI", "airwallex=Airwallex", "atlan=Atlan", "supabase=Supabase"],
   name: "Ashby job boards",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://developers.ashbyhq.com/docs/public-job-posting-api",
   termsUrl: "https://developers.ashbyhq.com/docs/public-job-posting-api",
   attribution: "Published by the employer through the Ashby public job posting API.",

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiUser, jsonError, readBody } from "@/lib/api";
 import { db } from "@/lib/db";
+import { LIVE, stamp } from "@/lib/jobs/link-status";
 import { rateLimit } from "@/lib/rate-limit";
 
 const Body = z.object({ expired: z.boolean() });
@@ -21,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const updated = await db.job.update({
     where: { id },
-    data: data.expired ? { expiredAt: new Date(), expiredBy: user.id } : { expiredAt: null, expiredBy: null },
+    data: data.expired ? { expiredAt: new Date(), expiredBy: user.id } : { expiredAt: null, expiredBy: stamp(LIVE) },
     select: { expiredAt: true },
   });
   return NextResponse.json({ expiredAt: updated.expiredAt?.toISOString() ?? null });

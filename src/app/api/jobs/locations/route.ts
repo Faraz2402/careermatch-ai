@@ -5,6 +5,7 @@ import { COUNTRIES } from "@/lib/geo/data";
 import { countryByCode, remoteCounts, storedGeo } from "@/lib/geo/detect";
 import { activeSources } from "@/lib/jobs/registry";
 import { MAX_LISTING_AGE_DAYS } from "@/lib/jobs/ingest";
+import { confirmedLive } from "@/lib/jobs/link-status";
 import { REMOTE_ANYWHERE } from "@/lib/jobs/service";
 
 /**
@@ -43,11 +44,13 @@ export async function GET(req: Request) {
 
 /** Listings the default search can show: live, and posted within the last 30 days. */
 async function liveWhere(userId: string) {
+  const defs = (await activeSources()).map((s) => s.def);
   return {
     AND: [
+      { OR: [confirmedLive(defs.filter((d) => d.completeFeed).map((d) => d.id)), { source: "demo" }, { importedById: userId, expiredAt: null }] },
       {
         OR: [
-          { source: { in: (await activeSources()).map((s) => s.def.id) }, importedById: null, lastSeenAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+          { source: { in: defs.map((d) => d.id) }, importedById: null, lastSeenAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
           { importedById: userId },
         ],
       },

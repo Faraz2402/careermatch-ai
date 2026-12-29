@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ApplyButton, JobLinks } from "@/components/apply-links";
 import { GeneratorPanel, type BaseResume, type Gen } from "@/components/generator-panel";
+import { JobDescription } from "@/components/job-description";
 import { JobEnricher } from "@/components/job-enricher";
 import { ExpiredBadge, ListingStatus } from "@/components/listing-status";
 import { JobTracker } from "@/components/job-tracker";
@@ -16,11 +17,12 @@ import { formatMoney, formatSalary, relativeDate } from "@/lib/format";
 import { KIND_LABELS, type Kind } from "@/lib/generate";
 import { decodeGeneration } from "@/lib/generations";
 import { needsEnrichment } from "@/lib/jobs/enrich";
-import { ensureFullDescription } from "@/lib/jobs/hydrate";
+import { checkedLiveAt } from "@/lib/jobs/link-status";
 import { scoreJob } from "@/lib/jobs/rank";
 import { sourceMeta } from "@/lib/jobs/registry";
 import { formatUsdK } from "@/lib/jobs/salary";
 import { jobRowToNormalized, loadMatchContext, salaryInsightFor } from "@/lib/jobs/service";
+import { prepareJob } from "@/lib/jobs/verify";
 import { exportNote, PLANS, planOf } from "@/lib/plans";
 import { TailorLauncher } from "@/components/studio/tailor-launcher";
 import { getProfile } from "@/lib/profile";
@@ -32,8 +34,8 @@ async function loadJob(userId: string, rawId: string) {
   const id = decodeURIComponent(rawId);
   const row = await db.job.findUnique({ where: { id } });
   if (!row || (row.importedById && row.importedById !== userId)) return null;
-  // The rule: load the complete description before anything is scored or shown.
-  return ensureFullDescription(row, 12_000);
+  // The rule: confirm the job is still open and load its complete description before anything is scored or shown.
+  return prepareJob(row);
 }
 
 export const maxDuration = 30;
@@ -77,6 +79,7 @@ export default async function JobPage({ params }: Props) {
     ...versions.map((v) => ({ id: v.id, name: v.name, data: { ...emptyResume(), ...unsealJson<Partial<ResumeData>>(v.data, {}) } })),
   ];
   const salary = formatSalary(job);
+  const checkedLive = checkedLiveAt(row);
   const market = e?.market;
 
   return (
@@ -104,26 +107,26 @@ export default async function JobPage({ params }: Props) {
             <div className="space-y-1">
               <SourceBadge kind={meta.kind} name={meta.name} stale={match.stale} />
               <p className="text-xs text-slate-500">
-                Found via {meta.name}; last confirmed by the source {relativeDate(row.lastSeenAt).toLowerCase()}.
+                Found via {meta.name}; {checkedLive ? `link opened and confirmed live ${relativeDate(checkedLive).toLowerCase()}` : `last confirmed by the source ${relativeDate(row.lastSeenAt).toLowerCase()}`}.
                 {job.verifiedLink && " The apply link is the original posting, checked on the employer's site."}
               </p>
             </div>
             {job.url ? (
               <div className="flex flex-wrap items-center gap-2">
                 {job.source !== "demo" && <ListingStatus jobId={id} expiredAt={job.expiredAt?.toISOString() ?? null} />}
-                <ApplyButton job={job} />
+                {!job.expiredAt && <ApplyButton job={job} />}
               </div>
             ) : (
               <span className="text-xs text-slate-500">{job.source === "demo" ? "Sample listing — there is no real application." : "No link provided."}</span>
             )}
           </div>
-          {(job.postedOn.length > 0 || job.verifiedLink) && (
+          {!job.expiredAt && (job.postedOn.length > 0 || job.verifiedLink) && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-slate-500">Also posted on:</span>
               <JobLinks job={{ ...job, sourceName: meta.name }} hideApply />
             </div>
           )}
-          {e && !job.verifiedLink && (
+          {e && !job.verifiedLink && !job.expiredAt && (
             <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
               {e.notes.find((n) => /employer's own site|allowance/.test(n)) ?? "We couldn't confirm the original posting."}{" "}
               {e.careersUrl ? (
@@ -132,6 +135,18 @@ export default async function JobPage({ params }: Props) {
             </div>
           )}
         </header>
+
+        <section className="card p-6" id="description">
+          <h2 className="font-display text-lg font-bold">Job description</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            {job.descriptionFull
+              ? e?.descriptionFrom
+                ? `Complete description from the original posting on ${e.descriptionFrom}.`
+                : `Complete description, as published through ${meta.name}.`
+              : `${meta.name} only shares a short preview of this job and its full posting couldn't be opened, so the match score is an estimate.${job.url && !job.expiredAt ? " The apply link opens the full posting." : ""}`}
+          </p>
+          <JobDescription text={job.description} className="mt-4" />
+        </section>
 
         <JobEnricher jobId={id} pending={pending} />
 
@@ -236,18 +251,6 @@ export default async function JobPage({ params }: Props) {
           ) : (
             <p className="mt-2 text-sm text-slate-500">{pending ? "Looking up market salaries…" : e?.searchLimited ? "The free daily search allowance is used up; market pay will be looked up later." : "No public salary figures were found for this role and location."}</p>
           )}
-        </section>
-
-        <section className="card p-6">
-          <h2 className="font-display text-lg font-bold">Job description</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            {job.descriptionFull
-              ? e?.descriptionFrom
-                ? `Complete description from the original posting on ${e.descriptionFrom}. The match score above is computed from all of it.`
-                : `Complete description, as published by the employer through ${meta.name}. The match score above is computed from all of it.`
-              : `Only a short preview is available so far: ${meta.name} publishes snippets, and the employer's full posting couldn't be loaded yet (we keep trying in the background). The score is an estimate until then.${job.url ? " The apply link opens the full posting." : ""}`}
-          </p>
-          <div className="mt-4 text-[0.95rem] leading-7 whitespace-pre-line text-slate-700">{job.description || "No description provided by the source."}</div>
         </section>
       </div>
 

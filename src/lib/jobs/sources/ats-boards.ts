@@ -124,6 +124,7 @@ export const smartrecruiters: SourceDefinition = {
   defaultBoards: ["BoschGroup", "Experian", "AbbVie", "Freshworks", "Ubisoft2"],
   name: "SmartRecruiters career sites",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://developers.smartrecruiters.com/docs/posting-api",
   termsUrl: "https://developers.smartrecruiters.com/docs/posting-api",
   attribution: "Published by the employer through the SmartRecruiters Posting API.",
@@ -136,7 +137,7 @@ export const smartrecruiters: SourceDefinition = {
       const base = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(company)}/postings`;
       const postings: SrPosting[] = [];
       for (const cc of boardCountries()) {
-        for (let offset = 0; offset < 500; offset += 100) {
+        for (let offset = 0; offset < 3000; offset += 100) {
           const page = await fetchJson<{ content: SrPosting[]; totalFound: number }>(`${base}?limit=100&offset=${offset}&country=${cc.toLowerCase()}`, signal);
           postings.push(...page.content);
           if (offset + 100 >= page.totalFound) break;
@@ -198,6 +199,7 @@ export const workable: SourceDefinition = {
   defaultBoards: ["huggingface"],
   name: "Workable career pages",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://help.workable.com/hc/en-us/articles/115012771647",
   termsUrl: "https://www.workable.com/terms-of-service",
   attribution: "Published by the employer on its Workable careers page.",
@@ -330,6 +332,7 @@ export const careerfeed: SourceDefinition = {
   defaultBoards: ["careers.servicenow.com=ServiceNow"],
   name: "Career-site job feeds",
   kind: "employer_feed",
+  completeFeed: true,
   homepage: "https://careers.servicenow.com/jobs/",
   attribution: "Published by the employer through its careers-site job feed.",
   cacheTtlMs: 3 * 60 * 60 * 1000,

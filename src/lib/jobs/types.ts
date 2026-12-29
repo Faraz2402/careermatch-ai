@@ -60,6 +60,8 @@ export type SourceDefinition = {
   queryIndependent?: boolean;
   /** Max outbound requests per minute across all users. */
   requestsPerMinute: number;
+  /** Every run returns all of the employers' open jobs, so a job missing from it has closed. */
+  completeFeed?: boolean;
   /** Only call when a user searches (never from background ingestion). */
   onDemandOnly?: boolean;
   /** Can search by keyword: also called with the user's keywords when they search. */

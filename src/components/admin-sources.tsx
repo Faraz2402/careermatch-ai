@@ -54,7 +54,7 @@ export function AdminSources({ initial }: { initial: SourceHealth[] }) {
                     {live && s.lastRun?.error && <p className={cx("mt-1 max-w-64 text-[11px] break-words", failing ? "text-rose-700" : "text-amber-700")}>{s.lastRun.error}</p>}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
-                    <p>{s.listings} live listings{s.onDemandOnly && " · runs on user searches"}</p>
+                    <p>{s.listings} listings, <b>{s.confirmed}</b> confirmed open{s.onDemandOnly && " · runs on user searches"}</p>
                     {s.quota && <p className={s.quota.used >= s.quota.cap ? "text-rose-600" : ""}>Key quota: {s.quota.used} / {s.quota.cap} requests used (lifetime)</p>}
                     <p>{s.successRate != null ? `${s.successRate}% successful` : "no runs yet"}</p>
                     {s.lastRun && <p>last run {relativeDate(s.lastRun.at).toLowerCase()} · {s.lastRun.durationMs}ms{s.lastRun.ok ? ` · ${s.lastRun.count} jobs` : ""}</p>}

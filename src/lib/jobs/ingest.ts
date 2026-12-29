@@ -8,6 +8,8 @@ import { detectLocation, geoFields } from "../geo/detect";
 import { log } from "../log";
 import { rateLimit } from "../rate-limit";
 import { embedTexts, embeddingsEnabled, jobEmbeddingText } from "./embeddings";
+import { MAX_LISTING_AGE_DAYS } from "./limits";
+import { FEED_CLOSED } from "./link-status";
 import { activeSources } from "./registry";
 import { normalizeSalaryYearlyUsd } from "./salary";
 import type { BoardJobs } from "./sources/employer-boards";
@@ -17,8 +19,7 @@ import { csvEnv } from "./util";
 
 export const jobId = (j: Pick<NormalizedJob, "source" | "externalId">) => `${j.source}:${j.externalId}`;
 
-/** Listings older than this are never fetched or shown. */
-export const MAX_LISTING_AGE_DAYS = 30;
+export { MAX_LISTING_AGE_DAYS };
 
 let running: Promise<IngestReport> | null = null;
 
@@ -37,7 +38,7 @@ export async function persistJobs(jobs: NormalizedJob[], opts: { importedById?: 
     const chunk = unique.slice(i, i + 500);
     const ids = chunk.map(jobId);
     const existing = new Map(
-      (await db.job.findMany({ where: { id: { in: ids } }, select: { id: true, title: true, location: true, description: true, descriptionFull: true, salaryMin: true, salaryMax: true, url: true } })).map((r) => [r.id, r]),
+      (await db.job.findMany({ where: { id: { in: ids } }, select: { id: true, title: true, location: true, description: true, descriptionFull: true, salaryMin: true, salaryMax: true, url: true, expiredBy: true } })).map((r) => [r.id, r]),
     );
     const toCreate = [];
     const toUpdate = [];
@@ -59,12 +60,24 @@ export async function persistJobs(jobs: NormalizedJob[], opts: { importedById?: 
       if (changed) toUpdate.push({ id, data: { ...rest, ...(newText ? { description, descriptionFull: true } : {}) } });
       else unchanged.push(id);
     }
+    // Back in the employer's feed after leaving it: open again.
+    const reopened = [...existing.values()].filter((r) => r.expiredBy === FEED_CLOSED).map((r) => r.id);
+    if (reopened.length) await db.job.updateMany({ where: { id: { in: reopened }, expiredBy: FEED_CLOSED }, data: { expiredAt: null, expiredBy: null } });
     if (toCreate.length) await db.job.createMany({ data: toCreate, skipDuplicates: true });
     if (unchanged.length) await db.job.updateMany({ where: { id: { in: unchanged } }, data: { fetchedAt: now, lastSeenAt: now } });
     for (let k = 0; k < toUpdate.length; k += 50)
       await db.$transaction(toUpdate.slice(k, k + 50).map((u) => db.job.update({ where: { id: u.id }, data: u.data })));
   }
   if (embeddingsEnabled()) await embedMissing(unique.map(jobId)).catch((e) => log.warn("embed.failed", { message: String(e) }));
+}
+
+/** Jobs an employer's complete feed no longer lists have closed: take them off the site. */
+async function closeMissing(source: string, runStarted: number) {
+  const { count } = await db.job.updateMany({
+    where: { source, importedById: null, expiredAt: null, lastSeenAt: { lt: new Date(runStarted) } },
+    data: { expiredAt: new Date(), expiredBy: FEED_CLOSED },
+  });
+  if (count) log.info("ingest.closed", { source, count });
 }
 
 /** Fill country/city for rows saved before location detection existed. */
@@ -124,13 +137,16 @@ async function runSource(src: SourceDefinition, ctx: { boards: string[] }, keywo
     const countries = await targetCountries(src);
     const all: NormalizedJob[] = [];
     const warnings: string[] = [];
+    let incomplete = false;
     for (const country of countries)
       for (const keywords of sets.slice(0, Math.max(1, Math.floor(8 / countries.length)))) {
         const got: BoardJobs = await src.fetchJobs({ keywords, country, maxDaysOld: MAX_LISTING_AGE_DAYS, titleOnly: keywords.length > 0 }, AbortSignal.timeout(30_000), ctx);
         all.push(...got);
         warnings.push(...(got.warnings ?? []));
+        incomplete ||= !!got.incomplete;
       }
     await persistJobs(all);
+    if (src.completeFeed && !incomplete) await closeMissing(src.id, started);
     // A run that worked but had broken or empty boards is saved as ok with a note: the admin page shows it as degraded.
     const note = warnings.length ? `Partly working: ${warnings.slice(0, 4).join("; ")}${warnings.length > 4 ? ` (+${warnings.length - 4} more)` : ""}` : all.length === 0 && src.boardsEnv ? "No current listings on any configured board." : null;
     await db.sourceRun.create({ data: { source: src.id, durationMs: Date.now() - started, ok: true, count: all.length, error: note?.slice(0, 300) ?? null } });

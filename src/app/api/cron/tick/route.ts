@@ -3,6 +3,7 @@ import { cronAuthorized, cronDenied } from "@/lib/cron";
 import { hydrateDescriptions } from "@/lib/jobs/hydrate";
 import { refreshSources } from "@/lib/jobs/ingest";
 import { alertBrokenSources } from "@/lib/jobs/source-alerts";
+import { verifyLinks } from "@/lib/jobs/verify";
 import { reportError } from "@/lib/log";
 
 export const maxDuration = 60;
@@ -34,6 +35,8 @@ export async function GET(req: Request) {
     } catch (e) {
       await reportError(e, { job: "tick.source_alerts" });
     }
+    // Closed jobs leave the site (most checks run in /api/cron/verify).
+    await verifyLinks({ budgetMs: 10_000 }).catch((e) => reportError(e, { job: "tick.verify" }));
     const left = TOTAL_BUDGET_MS - (Date.now() - started);
     if (left < 8_000) return;
     try {
@@ -42,5 +45,5 @@ export async function GET(req: Request) {
       await reportError(e, { job: "tick.hydrate" });
     }
   });
-  return NextResponse.json({ ok: true, queued: ["refresh", "descriptions"] });
+  return NextResponse.json({ ok: true, queued: ["refresh", "links", "descriptions"] });
 }

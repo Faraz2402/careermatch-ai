@@ -21,7 +21,7 @@ concurrency:
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 20
     steps:
       - name: Refresh sources and load full descriptions
         env:
@@ -39,3 +39,20 @@ jobs:
             echo "::error::Background tick returned HTTP $code"
             exit 1
           fi
+      # Opens job links so closed jobs leave the site. Several short passes,
+      # because GitHub starts this schedule only every few hours.
+      - name: Check job links
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://careermatch.online' }}
+        run: |
+          [ -z "$CRON_SECRET" ] && exit 0
+          sleep 55 # let the tick above finish
+          for pass in $(seq 1 14); do
+            code=$(curl -sS -o links.json -w "%{http_code}" --max-time 75 \
+              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/verify") || code=000
+            head -c 600 links.json; echo
+            if [ "$code" != "200" ]; then echo "::warning::Link check returned HTTP $code"; sleep 10; continue; fi
+            # Stop when nothing was left to check, or every remaining site refused.
+            if grep -q '"checked":0,' links.json; then break; fi
+          done

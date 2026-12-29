@@ -80,6 +80,7 @@ type JsonLdPosting = {
   title?: string;
   description?: string;
   datePosted?: string;
+  validThrough?: string;
   employmentType?: string | string[];
   hiringOrganization?: { name?: string } | string;
   jobLocation?: { address?: { addressLocality?: string; addressRegion?: string; addressCountry?: string | { name?: string } } } | { address?: unknown }[];
@@ -148,6 +149,24 @@ function microdataPosting(html: string): JsonLdPosting | null {
     hiringOrganization: htmlToText(prop("hiringOrganization")) || undefined,
     jobLocation: { address: { addressLocality: htmlToText(prop("addressLocality")), addressRegion: htmlToText(prop("addressRegion")), addressCountry: htmlToText(prop("addressCountry")) } },
   };
+}
+
+/** Every JobPosting with a title that a page publishes (JSON-LD blocks, else microdata). */
+export function postingsIn(html: string): (JsonLdPosting & { title: string })[] {
+  const out: JsonLdPosting[] = [];
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const p = findPosting(JSON.parse(m[1].trim()));
+      if (p) out.push(p);
+    } catch {
+      /* ignore malformed blocks */
+    }
+  }
+  if (!out.length) {
+    const p = microdataPosting(html);
+    if (p) out.push(p);
+  }
+  return out.filter((p): p is JsonLdPosting & { title: string } => typeof p.title === "string" && !!p.title);
 }
 
 const idFor = (url: string) => createHash("sha1").update(url).digest("hex").slice(0, 16);

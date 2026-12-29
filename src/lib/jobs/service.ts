@@ -9,7 +9,9 @@ import { embedTexts, embeddingsEnabled } from "./embeddings";
 import { readEnrichment, type JobEnrichment, type JobRequirements, type PostedOn } from "./enrich";
 import { COUNTRIES } from "../geo/data";
 import { REMOTE_WORLDWIDE, cityMatches, countryByCode, jobAvailableIn, remoteCounts, remoteWorldwide, storedGeo } from "../geo/detect";
+import { confirmedLive } from "./link-status";
 import { expandTitleTerms, titleMatches } from "./synonyms";
+import { verifyLinks } from "./verify";
 import { hydrateDescriptions } from "./hydrate";
 import { fetchForCountry, jobId, MAX_LISTING_AGE_DAYS, refreshSources } from "./ingest";
 import { buildMatchContext, detectSeniority, experienceLevel, familiesOf, scoreJob, type Feedback, type MatchContext, type MatchResult } from "./rank";
@@ -22,15 +24,6 @@ export { jobId };
 
 export const STRONG_MATCH = 60;
 
-/**
- * Expired jobs stay visible (marked) until the next daily refresh, which runs
- * at 01:00 UTC; after that they drop out of the feed.
- */
-export function expiryCutoff(now = new Date()) {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 1));
-  if (d > now) d.setUTCDate(d.getUTCDate() - 1);
-  return d;
-}
 export const REMOTE_ANYWHERE = "REMOTE";
 const LIVE_WINDOW_DAYS = 7; // listings not re-seen by their source within this window are dropped
 
@@ -240,7 +233,8 @@ export async function searchJobs(userId: string, f: SearchFilters) {
   const country = f.country && f.country !== REMOTE_ANYWHERE ? f.country.toUpperCase() : null;
   const includeRemote = f.includeRemote ?? true;
 
-  const active = (await activeSources()).map((s) => s.def.id).filter((id) => !f.sources?.length || f.sources.includes(id));
+  const activeDefs = (await activeSources()).map((s) => s.def).filter((d) => !f.sources?.length || f.sources.includes(d.id));
+  const active = activeDefs.map((d) => d.id);
   const since = new Date(Date.now() - LIVE_WINDOW_DAYS * 86_400_000);
 
   // Country-aware sources (e.g. Adzuna India) are queried for this search too,
@@ -256,6 +250,10 @@ export async function searchJobs(userId: string, f: SearchFilters) {
     await Promise.race([fetching, new Promise((r) => setTimeout(r, 9000))]);
   }
 
+  // "procurement" also finds purchasing, sourcing and buyer roles.
+  const titleAny = expandTitleTerms(titleTerms);
+  const matchesTitle: Prisma.JobWhereInput = titleAny.length ? { OR: titleAny.flatMap((t) => [{ title: { contains: t, mode: "insensitive" as const } }, { company: { contains: t, mode: "insensitive" as const } }]) } : {};
+
   if (f.countOnly) {
     // Live counts for the filter menus never trigger fetches.
   } else if (f.refresh) {
@@ -266,19 +264,19 @@ export async function searchJobs(userId: string, f: SearchFilters) {
   } else {
     // Keep sources fresh after responding (TTL-aware), then upgrade new snippets to full descriptions.
     after(async () => {
-      await refreshSources({ budgetMs: 25_000 }).catch(() => undefined);
-      await hydrateDescriptions({ budgetMs: 20_000 }).catch(() => undefined);
+      // Links of jobs that match this search come first, so they can be listed next time.
+      await verifyLinks({ budgetMs: 15_000, first: { AND: [matchesTitle, ...(country ? [{ country }] : [])] } }).catch(() => undefined);
+      await refreshSources({ budgetMs: 18_000 }).catch(() => undefined);
+      await hydrateDescriptions({ budgetMs: 10_000 }).catch(() => undefined);
     });
   }
 
   const includeImports = !f.sources?.length || f.sources.includes("user_link");
-  // "procurement" also finds purchasing, sourcing and buyer roles.
-  const titleAny = expandTitleTerms(titleTerms);
   const where: Prisma.JobWhereInput = {
     AND: [
       { OR: [{ source: { in: active }, importedById: null, lastSeenAt: { gte: since } }, ...(includeImports ? [{ importedById: userId }] : [])] },
       // Narrow in the database first (exact whole-word matching happens below).
-      ...(titleAny.length ? [{ OR: titleAny.flatMap((t) => [{ title: { contains: t, mode: "insensitive" as const } }, { company: { contains: t, mode: "insensitive" as const } }]) }] : []),
+      matchesTitle,
       ...(f.workMode?.length ? [{ workMode: { in: f.workMode } }] : []),
       ...(f.company ? [{ company: { contains: f.company } }] : []),
       // Undated listings (e.g. pasted jobs) only appear in the default 30-day view.
@@ -286,8 +284,8 @@ export async function searchJobs(userId: string, f: SearchFilters) {
       ...(f.salaryMin ? [{ salaryYearlyUsd: { gte: f.salaryMin } }] : []),
       ...(f.onlySalary ? [{ salaryYearlyUsd: { not: null } }] : []),
       ...(f.newSince ? [{ firstSeenAt: { gt: f.newSince } }] : []),
-      // Expired jobs leave the feed at the next daily refresh (kept in saved/applied views).
-      ...(f.view === "saved" || f.view === "applied" ? [] : [{ OR: [{ expiredAt: null }, { expiredAt: { gt: expiryCutoff() } }] }]),
+      // Only jobs confirmed open are listed (link-status.ts); jobs a user saved, applied to or imported stay in their own lists.
+      ...(f.view === "saved" || f.view === "applied" ? [] : [{ OR: [confirmedLive(activeDefs.filter((d) => d.completeFeed).map((d) => d.id)), { source: "demo" }, { importedById: userId, expiredAt: null }] }]),
     ],
   };
   const rows = await db.job.findMany({ where, take: 8000 });

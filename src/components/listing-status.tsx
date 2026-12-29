@@ -18,7 +18,7 @@ export function ExpiredBadge({ className }: { className?: string }) {
 
 /**
  * Dropdown to report a listing as expired (or undo). Expired jobs show the
- * badge and leave the feed at the next daily refresh.
+ * badge and leave the job list.
  */
 export function ListingStatus({ jobId, expiredAt, onChange, className }: { jobId: string; expiredAt: string | null; onChange?: (expiredAt: string | null) => void; className?: string }) {
   const toast = useToast();
@@ -34,7 +34,7 @@ export function ListingStatus({ jobId, expiredAt, onChange, className }: { jobId
       setValue(r.expiredAt);
       if (onChange) onChange(r.expiredAt);
       else router.refresh(); // server-rendered page: re-render the badge
-      toast(expired ? "Marked as expired. It'll leave the feed at the next daily refresh." : "Marked as open again.", "info");
+      toast(expired ? "Marked as expired. It won't be listed any more." : "Marked as open again.", "info");
     } catch (e) {
       setValue(prev);
       toast((e as Error).message, "error");
