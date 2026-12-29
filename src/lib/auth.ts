@@ -63,7 +63,7 @@ export async function getCurrentUser() {
   return { ...session.user, isAdmin: isAdminUser(session.user) };
 }
 
-const adminEmails = () => (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+export const adminEmails = () => (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 export const isAdminUser = (u: { role: string; email: string }) => u.role === "admin" || adminEmails().includes(u.email.toLowerCase());
 
 export async function requireAdmin() {

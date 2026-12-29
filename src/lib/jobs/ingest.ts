@@ -243,7 +243,9 @@ export async function fetchForCountry(country: string, keywords: string[], clien
       try {
         const jobs = await def.fetchJobs({ keywords: kw, country, location: city, client, maxDaysOld, titleOnly }, AbortSignal.timeout(20_000), ctx);
         await persistJobs(jobs);
-        await db.sourceRun.create({ data: { source: def.id, durationMs: Date.now() - started, ok: true, count: jobs.length } });
+        // Career boards (Workday) are judged on their background runs: a keyword search that works
+        // must not hide a broken company, or count as the full refresh.
+        if (!def.boardsEnv) await db.sourceRun.create({ data: { source: def.id, durationMs: Date.now() - started, ok: true, count: jobs.length } });
       } catch (err) {
         onDemandSeen.delete(key);
         const error = err instanceof Error ? err.message : "Unknown error";
